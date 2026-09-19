@@ -1,0 +1,107 @@
+#root {
+  min-height: 100vh;
+}
+
+.app {
+  width: min(760px, calc(100% - 40px));
+  margin: 0 auto;
+  padding: 80px 0;
+}
+
+header {
+  margin-bottom: 48px;
+}
+
+.eyebrow {
+  margin: 0 0 12px;
+  color: #5b5bd6;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(48px, 9vw, 80px);
+  line-height: 1;
+}
+
+.subtitle {
+  margin-top: 20px;
+  color: #555b66;
+  font-size: 20px;
+}
+
+.status-card {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 24px;
+  border: 1px solid #dfe3e8;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 12px 40px rgb(30 40 60 / 8%);
+}
+
+.status-dot {
+  width: 12px;
+  height: 12px;
+  margin-top: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #22a06b;
+  box-shadow: 0 0 0 5px #dff7ec;
+}
+
+.status-card h2,
+.status-card p {
+  margin: 0;
+}
+
+.status-card h2 {
+  font-size: 18px;
+}
+
+.status-card p {
+  margin-top: 6px;
+  color: #68707d;
+}
+
+.next-step {
+  margin-top: 32px;
+  padding: 24px;
+  border-radius: 16px;
+  background: #f4f5f7;
+}
+
+.next-step h2 {
+  margin-top: 0;
+}
+
+.next-step li {
+  margin: 12px 0;
+  color: #68707d;
+}
+
+.next-step .completed {
+  color: #16875d;
+}
+
+.status-card.checking .status-dot {
+  background: #e2a100;
+  box-shadow: 0 0 0 5px #fff0bf;
+}
+
+.status-card.connected .status-dot {
+  background: #22a06b;
+  box-shadow: 0 0 0 5px #dff7ec;
+}
+
+.status-card.failed .status-dot {
+  background: #d64545;
+  box-shadow: 0 0 0 5px #ffe1e1;
+}
+
+.status-card.failed {
+  border-color: #f1b8b8;
+}
