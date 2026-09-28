@@ -3,13 +3,13 @@
 from collections.abc import Iterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Request, UploadFile
 from pydantic import ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from models import Document
-from schemas import DocumentCreate, DocumentResponse
+from schemas import DocumentCreate, DocumentDetailResponse, DocumentResponse
 
 router = APIRouter()
 
@@ -96,3 +96,21 @@ def create_document(payload: DocumentCreate, session: DatabaseSession) -> Docume
 def list_documents(session: DatabaseSession) -> list[DocumentResponse]:
     documents = session.scalars(select(Document).order_by(Document.id)).all()
     return [DocumentResponse.model_validate(document) for document in documents]
+
+
+# Keep literal routes such as /documents/import before this dynamic route.
+@router.get(
+    "/documents/{document_id}", response_model=DocumentDetailResponse,
+    responses={404: {"description": "Document not found"},
+               503: {"description": "Database unavailable"}},
+)
+def get_document(
+    document_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    session: DatabaseSession,
+) -> DocumentDetailResponse:
+    document = session.scalar(
+        select(Document).options(undefer(Document.content)).where(Document.id == document_id)
+    )
+    if document is None:
+        raise HTTPException(404, "Document not found")
+    return DocumentDetailResponse.model_validate(document)

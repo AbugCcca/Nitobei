@@ -20,7 +20,7 @@ import main
     (OperationalError("secret SQL", {}, QueryCanceled("private query")), 500),
     (RuntimeError("private programming error"), 500),
 ])
-@pytest.mark.parametrize("method", ["get", "post", "import"])
+@pytest.mark.parametrize("method", ["get", "post", "import", "detail"])
 def test_failures_are_classified_and_sessions_closed(monkeypatch, caplog, error, expected, method):
     engine = MagicMock()
     session = MagicMock()
@@ -29,9 +29,12 @@ def test_failures_are_classified_and_sessions_closed(monkeypatch, caplog, error,
     monkeypatch.setattr(main, "create_database_engine", lambda: engine)
     monkeypatch.setattr(documents, "Session", factory)
     session.scalars.side_effect = error
+    session.scalar.side_effect = error
     session.flush.side_effect = error
     with TestClient(main.app, raise_server_exceptions=False) as client:
-        if method == "import":
+        if method == "detail":
+            response = client.get("/documents/1")
+        elif method == "import":
             response = client.post("/documents/import", data={"title": "Probe"},
                                    files={"file": ("probe.txt", b"Text", "text/plain")})
         else:

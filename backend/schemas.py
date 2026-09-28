@@ -27,3 +27,7 @@ class DocumentResponse(BaseModel):
     title: str
     source_url: str | None
     created_at: datetime
+
+
+class DocumentDetailResponse(DocumentResponse):
+    content: str | None

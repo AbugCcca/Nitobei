@@ -63,3 +63,25 @@ def test_validation_rejects_without_inserting(client, migration_database, payloa
     assert client.post("/documents", json=payload).status_code == 422
     with migration_database.connect() as connection:
         assert connection.scalar(text("SELECT count(*) FROM documents")) == 0
+
+
+def test_detail_and_literal_import_route(client):
+    original = "  <h1>Plain text</h1>\r\nsecond line  "
+    imported = client.post('/documents/import', data={'title': 'Imported'},
+                           files={'file': ('note.txt', original.encode(), 'text/plain')})
+    assert imported.status_code == 201
+    metadata = imported.json()
+    response = client.get(f"/documents/{metadata['id']}")
+    assert response.status_code == 200
+    assert response.json() == {**metadata, 'content': original}
+    old = client.post('/documents', json={'title': 'Metadata'}).json()
+    assert client.get(f"/documents/{old['id']}").json() == {**old, 'content': None}
+    assert client.get('/documents').json() == [metadata, old]
+    assert client.get('/documents/2147483647').status_code == 404
+    assert client.post('/documents/import', data={'title': 'Invalid'},
+                       files={'file': ('note.pdf', b'Text', 'text/plain')}).status_code == 415
+
+
+@pytest.mark.parametrize('document_id', ['abc', '0', '-1', '1.5', '2147483648', 'import'])
+def test_invalid_detail_id(client, document_id):
+    assert client.get(f'/documents/{document_id}').status_code == 422

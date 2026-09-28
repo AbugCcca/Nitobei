@@ -1,9 +1,17 @@
 // Public API location; database credentials never belong in frontend code.
 const API_BASE_URL = 'http://127.0.0.1:8000'
 
+export class HttpError extends Error {
+  readonly status: number
+  constructor(status: number) {
+    super(`HTTP error: ${status}`)
+    this.status = status
+  }
+}
+
 export async function fetchJson(path: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch(`${API_BASE_URL}${path}`, { signal })
-  if (!response.ok) throw new Error(`HTTP error: ${response.status}`)
+  if (!response.ok) throw new HttpError(response.status)
   return response.json()
 }
 
@@ -42,4 +50,14 @@ export function parseDocuments(value: unknown): DocumentRecord[] {
     throw new Error('Invalid documents response')
   }
   return value
+}
+
+export type DocumentDetailRecord = DocumentRecord & { content: string | null }
+
+export function parseDocumentDetail(value: unknown, expectedId: number): DocumentDetailRecord {
+  if (!isDocument(value) || value.id !== expectedId || !('content' in value) ||
+      (value.content !== null && typeof value.content !== 'string')) {
+    throw new Error('Invalid document detail response')
+  }
+  return value as DocumentDetailRecord
 }
