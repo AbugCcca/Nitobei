@@ -105,3 +105,38 @@ h1 {
 .status-card.failed {
   border-color: #f1b8b8;
 }
+
+.documents {
+  margin-top: 32px;
+  padding: 24px;
+  background: white;
+  border: 1px solid #dfe3e8;
+  border-radius: 16px;
+}
+
+.documents-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.documents-heading h2 { margin: 0; }
+.documents-hint, .document-time { color: #68707d; font-size: 14px; }
+.documents-error { color: #b52f2f; }
+.document-list { list-style: none; padding: 0; margin-bottom: 0; }
+.document-list li { border-top: 1px solid #e8eaee; padding-top: 16px; margin-top: 20px; }
+.document-list h3 { margin: 0 0 12px; overflow-wrap: anywhere; }
+.document-list a { color: #4545b8; }
+.documents button {
+  flex-shrink: 0;
+  padding: 9px 14px;
+  border: 1px solid #5b5bd6;
+  border-radius: 8px;
+  background: white;
+  color: #4545b8;
+  font: inherit;
+  cursor: pointer;
+}
+.documents button:disabled { opacity: 0.5; cursor: wait; }
+.documents button:focus-visible { outline: 3px solid #b3b3f5; outline-offset: 3px; }

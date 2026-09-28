@@ -1,12 +1,9 @@
 import { useEffect, useState } from 'react'
+import { fetchJson } from './api'
+import DocumentList from './DocumentList'
 import './App.css'
 
 type ConnectionStatus = 'checking' | 'connected' | 'failed'
-
-type HealthResponse = {
-  status: string
-  service: string
-}
 
 function App() {
   const [connectionStatus, setConnectionStatus] =
@@ -15,29 +12,27 @@ function App() {
   const [serviceName, setServiceName] = useState('')
 
   useEffect(() => {
+    const controller = new AbortController()
     async function checkBackend() {
       try {
-        const response = await fetch('http://127.0.0.1:8000/health')
-
-        if (!response.ok) {
-          throw new Error(`HTTP error: ${response.status}`)
-        }
-
-        const data: HealthResponse = await response.json()
-
-        if (data.status !== 'ok') {
+        const data = await fetchJson('/health', controller.signal)
+        if (typeof data !== 'object' || data === null ||
+            !('status' in data) || data.status !== 'ok' ||
+            !('service' in data) || typeof data.service !== 'string') {
           throw new Error('Backend returned an unhealthy status')
         }
-
+        if (controller.signal.aborted) return
         setServiceName(data.service)
         setConnectionStatus('connected')
       } catch (error) {
+        if (controller.signal.aborted) return
         console.error('Unable to connect to backend:', error)
         setConnectionStatus('failed')
       }
     }
 
     checkBackend()
+    return () => controller.abort()
   }, [])
 
   const statusContent = {
@@ -73,6 +68,8 @@ function App() {
         </div>
       </section>
 
+      <DocumentList />
+
       <section className="next-step">
         <h2>当前开发进度</h2>
         <ol>
@@ -81,7 +78,7 @@ function App() {
           <li className={connectionStatus === 'connected' ? 'completed' : ''}>
             连接前端与后端
           </li>
-          <li>接入 PostgreSQL 数据库</li>
+          <li className="completed">接入 PostgreSQL 数据库并展示文档列表</li>
         </ol>
       </section>
     </main>
