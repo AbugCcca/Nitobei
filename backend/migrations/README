@@ -1,0 +1,11 @@
+Schema migrations use the shared backend/database.py configuration.
+
+From the project root:
+  .venv/bin/python -m alembic upgrade head
+  .venv/bin/python -m alembic current
+  .venv/bin/python -m alembic check
+
+Review generated revisions before applying them. Downgrading the initial
+revision deletes documents and all its rows; re-upgrading cannot restore data.
+Run the controlled downgrade experiment only through the disposable-database
+test: RUN_POSTGRES_TESTS=1 .venv/bin/python -m pytest -q
