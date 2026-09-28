@@ -20,7 +20,7 @@ import main
     (OperationalError("secret SQL", {}, QueryCanceled("private query")), 500),
     (RuntimeError("private programming error"), 500),
 ])
-@pytest.mark.parametrize("method", ["get", "post"])
+@pytest.mark.parametrize("method", ["get", "post", "import"])
 def test_failures_are_classified_and_sessions_closed(monkeypatch, caplog, error, expected, method):
     engine = MagicMock()
     session = MagicMock()
@@ -31,7 +31,11 @@ def test_failures_are_classified_and_sessions_closed(monkeypatch, caplog, error,
     session.scalars.side_effect = error
     session.flush.side_effect = error
     with TestClient(main.app, raise_server_exceptions=False) as client:
-        response = client.get("/documents") if method == "get" else client.post("/documents", json={"title": "Probe"})
+        if method == "import":
+            response = client.post("/documents/import", data={"title": "Probe"},
+                                   files={"file": ("probe.txt", b"Text", "text/plain")})
+        else:
+            response = client.get("/documents") if method == "get" else client.post("/documents", json={"title": "Probe"})
         assert response.status_code == expected
         assert "private" not in response.text + caplog.text
         assert "secret SQL" not in response.text + caplog.text
@@ -41,7 +45,8 @@ def test_failures_are_classified_and_sessions_closed(monkeypatch, caplog, error,
     factory.return_value.__exit__.assert_called_once()
 
 
-def test_commit_failure_does_not_return_201(monkeypatch):
+@pytest.mark.parametrize("importing", [False, True])
+def test_commit_failure_does_not_return_201(monkeypatch, importing):
     from datetime import datetime, timezone
 
     session = MagicMock()
@@ -56,6 +61,11 @@ def test_commit_failure_does_not_return_201(monkeypatch):
     session.flush.side_effect = generated_values
     session.commit.side_effect = OperationalError("COMMIT", {}, PsycopgOperationalError("unavailable"))
     with TestClient(main.app) as client:
-        assert client.post("/documents", json={"title": "Probe"}).status_code == 503
+        response = (
+            client.post("/documents/import", data={"title": "Probe"},
+                        files={"file": ("probe.txt", b"Text", "text/plain")})
+            if importing else client.post("/documents", json={"title": "Probe"})
+        )
+        assert response.status_code == 503
     session.rollback.assert_called_once()
     factory.return_value.__exit__.assert_called_once()

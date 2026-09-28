@@ -38,6 +38,7 @@ def test_postgresql_schema_constraints_and_migration_round_trip(migration_databa
             ("title", "text", "NO", "NO"),
             ("source_url", "text", "YES", "NO"),
             ("created_at", "timestamp with time zone", "NO", "NO"),
+            ("content", "text", "YES", "NO"),
         ]
         assert columns[3].column_default == "now()"
         assert connection.scalar(text("""

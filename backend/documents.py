@@ -3,7 +3,8 @@
 from collections.abc import Iterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,6 +24,57 @@ def get_session(request: Request) -> Iterator[Session]:
 
 
 DatabaseSession = Annotated[Session, Depends(get_session)]
+MAX_CONTENT_BYTES = 1_048_576
+
+
+def read_text_upload(file: UploadFile) -> str:
+    try:
+        if not (file.filename or "").lower().endswith(".txt"):
+            raise HTTPException(415, "Only .txt files are supported")
+        raw = file.file.read(MAX_CONTENT_BYTES + 1)
+        if len(raw) > MAX_CONTENT_BYTES:
+            raise HTTPException(413, "File content exceeds 1 MiB")
+        try:
+            content = raw.decode("utf-8-sig", errors="strict")
+        except UnicodeDecodeError:
+            raise HTTPException(422, "File must contain valid UTF-8 text") from None
+        if not content.strip() or "\x00" in content:
+            raise HTTPException(422, "File content must be nonblank and contain no NUL characters")
+        return content
+    finally:
+        # FastAPI also closes parsed form files when the request ends.
+        file.file.close()
+
+
+@router.post(
+    "/documents/import", response_model=DocumentResponse, status_code=201,
+    description=(
+        "Import one UTF-8 .txt file (optional UTF-8 BOM). The 1 MiB limit applies "
+        "to file content, not the total multipart request body. This endpoint does "
+        "not provide production-grade total request limits or complete upload protection."
+    ),
+    responses={413: {"description": "File content too large"},
+               415: {"description": "Unsupported extension"},
+               422: {"description": "Invalid title or text"},
+               503: {"description": "Database unavailable"}},
+)
+def import_document(
+    session: DatabaseSession,
+    file: Annotated[UploadFile, File()],
+    title: Annotated[str, Form()],
+) -> DocumentResponse:
+    try:
+        payload = DocumentCreate(title=title)
+    except ValidationError:
+        file.file.close()
+        raise HTTPException(422, "Title must not be blank") from None
+    content = read_text_upload(file)
+    document = Document(title=payload.title, source_url=None, content=content)
+    session.add(document)
+    session.flush()
+    response = DocumentResponse.model_validate(document)
+    session.commit()
+    return response
 
 
 @router.post("/documents", response_model=DocumentResponse, status_code=201)
