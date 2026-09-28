@@ -4,10 +4,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from psycopg import OperationalError as PsycopgOperationalError
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError, TimeoutError as PoolTimeoutError
 
 from database import create_database_engine
+from documents import router as documents_router
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +24,26 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Nitobei API", lifespan=lifespan)
+app.include_router(documents_router)
+
+
+@app.exception_handler(PoolTimeoutError)
+@app.exception_handler(DBAPIError)
+async def database_error_response(request: Request, error: Exception) -> JSONResponse:
+    unavailable = isinstance(error, PoolTimeoutError)
+    if isinstance(error, DBAPIError):
+        sqlstate = getattr(error.orig, "sqlstate", None)
+        unavailable = (
+            error.connection_invalidated
+            or (sqlstate is not None and sqlstate.startswith("08"))
+            or sqlstate in {"57P01", "57P02", "57P03", "53300", "28P01", "28000", "3D000"}
+            or (sqlstate is None and isinstance(error.orig, PsycopgOperationalError))
+        )
+    if unavailable:
+        logger.warning("Database connection unavailable")
+        return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
+    logger.error("Database operation failed")
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 app.add_middleware(
     CORSMiddleware,
