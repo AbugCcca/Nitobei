@@ -1,0 +1,11 @@
+PostgreSQL transaction notes
+事务边界 / Transaction boundaries
+
+A document's title and body are written in one transaction.
+Return 201 only after the commit succeeds.
+
+    validate text
+    insert document
+    commit
+
+Keep the original line breaks, indentation, and 中文字符.
