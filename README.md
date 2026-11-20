@@ -30,7 +30,39 @@ Nitobei 是我正在做的一个技术资料库。现在可以通过 API 导入�
 
 ## 本地运行
 
-本地开发环境是 Apple Silicon Mac、Python 3.12、Node.js 24 和 Docker Compose。以下命令适用于 macOS/Linux shell；其他平台尚未验证。只有 PostgreSQL 在容器里，API 和前端在本机运行。
+需要 Python 3.12、Node.js 24 和 Docker Compose。已验证的环境是 Apple Silicon Mac 和 Ubuntu 24.04；其他平台尚未验证。只有 PostgreSQL 在容器里，API 和前端在本机运行。
+
+### 快速开始（make）
+
+常用命令都写在 [Makefile](Makefile) 里，`make help` 可以看到全部。克隆仓库后：
+
+```bash
+make setup     # 建 .venv 并安装前后端依赖（装了 uv 就用 uv）
+make env       # 生成 .env，数据库密码随机生成；已有 .env 时不覆盖
+make db-up     # 启动 PostgreSQL
+make migrate   # 执行数据库迁移
+make api       # 终端一：启动 API
+make web       # 终端二：启动前端
+make check     # 不需要数据库的测试、lint 和构建
+make test-all  # 包括 PostgreSQL 集成测试的完整测试
+```
+
+下面是每一步的手动做法和说明。
+
+### Ubuntu 24.04 的准备
+
+Ubuntu 24.04 自带 Python 3.12。另外需要：
+
+- **Docker**：按 [Docker 官方说明](https://docs.docker.com/engine/install/ubuntu/) 用 apt 源安装 `docker-ce` 和 `docker-compose-plugin`，不要用 snap 版。装好后把自己加进 docker 组，重新登录后生效，之后不用 `sudo`：
+
+  ```bash
+  sudo usermod -aG docker "$USER"
+  ```
+
+- **Node.js 24**：推荐用 [nvm](https://github.com/nvm-sh/nvm) 安装：`nvm install 24`。
+- **uv**（可选）：比 venv 加 pip 快，`make setup` 会优先使用它。
+
+如果终端默认是 conda 的 Python，不用退出 conda：所有命令都直接调用 `.venv/bin/python`，不受影响。
 
 ### 1. 安装依赖
 
@@ -127,7 +159,7 @@ React + TypeScript + Vite
 
 ## 验证
 
-不需要运行 PostgreSQL 的检查：
+不需要运行 PostgreSQL 的检查（等同于 `make check`）：
 
 ```bash
 .venv/bin/python -m pytest -q

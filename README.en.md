@@ -30,7 +30,39 @@ Development started with a frontend talking to a backend, then added [persistent
 
 ## Run locally
 
-The local development environment is an Apple Silicon Mac, Python 3.12, Node.js 24, and Docker Compose. The commands below use a macOS/Linux shell; other platforms have not been verified. PostgreSQL runs in a container, while the API and frontend run on the host.
+You need Python 3.12, Node.js 24, and Docker Compose. Verified environments are an Apple Silicon Mac and Ubuntu 24.04; other platforms have not been verified. PostgreSQL runs in a container, while the API and frontend run on the host.
+
+### Quick start (make)
+
+Common commands live in the [Makefile](Makefile); `make help` lists them all. After cloning:
+
+```bash
+make setup     # create .venv and install backend + frontend dependencies (uses uv if installed)
+make env       # create .env with a random database password; never overwrites an existing .env
+make db-up     # start PostgreSQL
+make migrate   # apply database migrations
+make api       # terminal 1: start the API
+make web       # terminal 2: start the frontend
+make check     # tests, lint, and build that need no database
+make test-all  # full test suite, including PostgreSQL integration tests
+```
+
+The sections below explain each step and how to do it by hand.
+
+### Preparing Ubuntu 24.04
+
+Ubuntu 24.04 ships with Python 3.12. You also need:
+
+- **Docker**: install `docker-ce` and `docker-compose-plugin` from Docker's apt repository by following [Docker's instructions](https://docs.docker.com/engine/install/ubuntu/), not the snap package. Then add yourself to the docker group so you don't need `sudo`; it takes effect after you log in again:
+
+  ```bash
+  sudo usermod -aG docker "$USER"
+  ```
+
+- **Node.js 24**: [nvm](https://github.com/nvm-sh/nvm) is recommended: `nvm install 24`.
+- **uv** (optional): faster than venv plus pip; `make setup` uses it when available.
+
+If your shell defaults to a conda Python, you don't need to deactivate it: every command calls `.venv/bin/python` directly.
 
 ### 1. Install dependencies
 
@@ -127,7 +159,7 @@ Starting points: [API routes](backend/documents.py) · [Database configuration](
 
 ## Verification
 
-Checks that do not require a running PostgreSQL instance:
+Checks that do not require a running PostgreSQL instance (same as `make check`):
 
 ```bash
 .venv/bin/python -m pytest -q
