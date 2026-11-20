@@ -49,7 +49,54 @@ make db-up && make migrate && make test-all
 - `make setup` from scratch in a temporary directory, then `make api` and `make web`: `/health`, `/ready` and the front page all returned 200.
 - After the working folder was renamed, `.venv` was rebuilt with `make setup` (virtual-environment scripts store absolute paths) and `make check` passed again. `compose.yaml` pins `name: nitobei`, so the rename does not orphan the database volume.
 
+## pgvector image
+
+`compose.yaml` now uses `pgvector/pgvector:0.8.7-pg18-bookworm`: the official PostgreSQL 18 bookworm image with pgvector built in. Choosing the bookworm variant keeps the same Debian release, and therefore the same text collation, as the previous `postgres:18-bookworm`, so the existing volume is reused without reindexing. After the switch the server is still 18.7, `vector 0.8.7` appears in `pg_available_extensions`, and the Alembic revision is unchanged.
+
+The extension is only made available. `CREATE EXTENSION vector` and any `vector(n)` column wait for milestone 2: the column size depends on the embedding model (BGE-M3 or Qwen3-Embedding), and choosing the wrong one would mean another migration and re-embedding everything.
+
+## Package layout and CLI
+
+The five backend modules moved from `backend/*.py` into `backend/nitobei/` with `git mv`, so history follows them. Imports, Alembic's `env.py`, the tests, the Makefile and the README links were updated. `.env` is now found two directories above `database.py` instead of one.
+
+`pyproject.toml` makes the backend an installable package (version `2.0.0.dev0`) with a `nitobei` console command. `backend/requirements.txt` still pins the full tested dependency set; `make setup` installs it first and then the package itself in editable mode with `--no-deps`, so the pins stay authoritative.
+
+The CLI starts with two commands that are useful on their own:
+
+- `nitobei db-check` exits 0 when PostgreSQL answers and 1 otherwise, without printing any connection settings. It is the first thing a systemd timer can call.
+- `nitobei topics` lists the weekday topics, which is the input of the pipeline's plan step.
+
+`nitobei run daily` will be added here as the pipeline steps are built.
+
+## Pipeline tables
+
+Migration `9c2d4e7a1b30` adds eight tables. `deliveries` was moved to Hive, which now has its own folder, because laying out and sending the brief is Hive's job.
+
+| Table | Rule enforced by PostgreSQL |
+| --- | --- |
+| `topics` | Weekday 1–7 (ISO, Monday = 1); at most one enabled topic per weekday (partial unique index); unique slug |
+| `sources` | Kind is `arxiv`, `hf_daily` or `rss`; kind + URL unique |
+| `items` | One row per paper: unique canonical key and unique arXiv ID; the ID may not end in a version (`v2`); the content hash must be 64 lowercase hex characters |
+| `item_sightings` | One row per item, source and day, so running the same day twice adds nothing; deleting an item removes its sightings; a source with sightings cannot be deleted |
+| `digests` | One digest per kind and date; `ready_at` is set exactly when the status is `ready` |
+| `digest_entries` | Rank ≥ 1 and unique within a digest, each item at most once; citations must be a JSON array; an item used in a digest cannot be deleted |
+| `job_runs` | Status `running`, `succeeded`, `failed` or `skipped`; `finished_at` is set exactly when not running; a step of a day's job cannot run twice at once, but a retry can start after a failure |
+| `outbox_events` | Unique `dedupe_key` (for example `digest.ready:daily:2026-11-20`), so a re-run cannot emit an event twice; payload must be a JSON object; partial index on unpublished events for Hive |
+
+PostgreSQL reports a blocked `ON DELETE RESTRICT` as SQLSTATE `23001` (restrict violation), not `23503` (foreign key violation). My first version of the tests expected the wrong code; the schema itself was right.
+
+The migration seeds the five weekday topics from the plan (LLM, world models, embodied AI, video generation and AI comics, Friday picks) with their arXiv categories and keywords, plus the arXiv API and Hugging Face Daily Papers sources. They are starting data and can be edited later from the web UI. Topics are not yet linked to specific sources: arXiv queries use each topic's categories, and Hugging Face Daily Papers and RSS feeds are global.
+
+The ORM models in `models.py` declare the same constraints and indexes. A test runs Alembic's `compare_metadata` against a freshly migrated database and fails on any difference, so the models and migrations cannot drift apart.
+
+## Verification
+
+- `RUN_POSTGRES_TESTS=1 pytest`: **87 passed**: 72 existing, 5 CLI, and 10 schema tests covering every rule in the table above, the seed data, model/migration agreement, and downgrading to the documents-only revision without losing documents.
+- `make check`: backend 48 passed / 39 skipped, frontend 19 passed, lint and build clean.
+- `make setup` in a fresh clone: the editable install works and `nitobei --version` prints `2.0.0.dev0`.
+- `make migrate` on the development database: `9c2d4e7a1b30 (head)`; `nitobei topics` prints Monday to Friday. Only `nitobei` and `postgres` databases remain afterwards.
+
 ## Still not done
 
 - No CI yet; the README statement about that stays until GitHub Actions is added.
-- Nothing from the daily collection pipeline exists yet. That starts next: the pgvector image, a package layout with a CLI, and the first pipeline tables.
+- Next: the arXiv client with a shared rate limiter (one request every 3 seconds, one connection), Atom parsing and ID normalisation, tested against saved responses.

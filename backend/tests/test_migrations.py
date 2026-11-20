@@ -18,6 +18,10 @@ pytestmark = pytest.mark.skipif(
     reason="Set RUN_POSTGRES_TESTS=1 to create and remove an isolated test database",
 )
 ROOT = Path(__file__).resolve().parents[2]
+PIPELINE_TABLES = {
+    "topics", "sources", "items", "item_sightings",
+    "digests", "digest_entries", "job_runs", "outbox_events",
+}
 
 
 def test_postgresql_schema_constraints_and_migration_round_trip(migration_database):
@@ -47,7 +51,7 @@ def test_postgresql_schema_constraints_and_migration_round_trip(migration_databa
         """)) == 1  # PostgreSQL automatically creates the primary-key index.
 
     inspector = inspect(engine)
-    assert set(inspector.get_table_names()) == {"documents", "alembic_version"}
+    assert set(inspector.get_table_names()) == {"documents", "alembic_version"} | PIPELINE_TABLES
     assert inspector.get_pk_constraint("documents")["constrained_columns"] == ["id"]
     assert inspector.get_foreign_keys("documents") == []
     assert inspector.get_check_constraints("documents") == []
