@@ -8,7 +8,7 @@ from alembic import command
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-import main
+from nitobei import main
 from conftest import migrate
 
 pytestmark = pytest.mark.skipif(

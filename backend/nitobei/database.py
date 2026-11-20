@@ -6,7 +6,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import URL, Engine, create_engine
 
-ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+# backend/nitobei/database.py -> repository root
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 def database_url() -> URL:

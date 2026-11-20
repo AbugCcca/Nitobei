@@ -7,7 +7,7 @@ import pytest
 from alembic.config import Config
 from sqlalchemy import text
 
-from database import create_database_engine
+from nitobei.database import create_database_engine
 
 ROOT = Path(__file__).resolve().parents[2]
 

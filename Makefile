@@ -12,13 +12,15 @@ help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
 		awk 'BEGIN {FS = ":.*?## "}; {printf "  make %-10s %s\n", $$1, $$2}'
 
-setup: ## Create .venv with Python 3.12 and install backend + frontend dependencies
+setup: ## Create .venv with Python 3.12, install dependencies and the `nitobei` command
 	@if command -v uv >/dev/null 2>&1; then \
 		uv venv --python 3.12 .venv && \
-		uv pip install --python $(PY) -r backend/requirements.txt; \
+		uv pip install --python $(PY) -r backend/requirements.txt && \
+		uv pip install --python $(PY) --no-deps -e .; \
 	else \
 		python3.12 -m venv .venv && \
-		$(PY) -m pip install -r backend/requirements.txt; \
+		$(PY) -m pip install -r backend/requirements.txt && \
+		$(PY) -m pip install --no-deps -e .; \
 	fi
 	$(NPM) ci
 
@@ -43,7 +45,7 @@ migrate: ## Apply Alembic migrations and show the current revision
 	$(PY) -m alembic current
 
 api: ## Run the FastAPI server on 127.0.0.1:8000 with reload
-	$(PY) -m uvicorn main:app --app-dir backend --reload
+	$(PY) -m uvicorn nitobei.main:app --app-dir backend --reload
 
 web: ## Run the Vite dev server on port 5173
 	$(NPM) run dev -- --port 5173 --strictPort

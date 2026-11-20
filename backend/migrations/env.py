@@ -4,8 +4,8 @@ from logging.config import fileConfig
 
 from alembic import context
 
-from database import create_database_engine, database_url
-from models import Base
+from nitobei.database import create_database_engine, database_url
+from nitobei.models import Base
 
 config = context.config
 if config.config_file_name is not None:

@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nitobei"
+description = "Collect and organise external material for A bug Lab"
+license = "MIT"
+requires-python = ">=3.12"
+dynamic = ["version"]
+# Direct dependencies only; backend/requirements.txt pins the full tested set.
+dependencies = [
+    "alembic",
+    "fastapi",
+    "httpx",
+    "psycopg[binary]",
+    "python-dotenv",
+    "python-multipart",
+    "sqlalchemy>=2",
+    "uvicorn[standard]",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+nitobei = "nitobei.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "backend" }
+packages = ["nitobei"]
+
+[tool.setuptools.dynamic]
+version = { attr = "nitobei.__version__" }

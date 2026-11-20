@@ -1,4 +1,4 @@
-Schema migrations use the shared backend/database.py configuration.
+Schema migrations use the shared backend/nitobei/database.py configuration.
 
 From the project root:
   .venv/bin/python -m alembic upgrade head

@@ -20,7 +20,7 @@ Nitobei 是我正在做的一个技术资料库。现在可以通过 API 导入�
 
 ## 做到这里，几个具体的选择
 
-**先把小文本的导入做完整。** 目前只接受不超过 1 MiB 的 UTF-8 `.txt`，支持带 BOM 的文件，拒绝空白内容和错误编码。去掉开头的 BOM 后，保留原来的换行和空格。标题和正文放在同一笔事务里，提交成功才返回 `201`。这个阶段用同步处理，没有引入任务队列。[导入实现](backend/documents.py) · [开发记录](docs/day-08.md)
+**先把小文本的导入做完整。** 目前只接受不超过 1 MiB 的 UTF-8 `.txt`，支持带 BOM 的文件，拒绝空白内容和错误编码。去掉开头的 BOM 后，保留原来的换行和空格。标题和正文放在同一笔事务里，提交成功才返回 `201`。这个阶段用同步处理，没有引入任务队列。[导入实现](backend/nitobei/documents.py) · [开发记录](docs/day-08.md)
 
 **浏览标题时，不把所有正文一起取回来。** 列表查询只读取元数据，点开文档才请求那一篇的正文。连续打开两篇文档时，会取消前一次请求并忽略迟到的结果，避免第一篇的内容显示到第二篇下面。[详情组件](frontend/src/DocumentDetail.tsx) · [对应测试](frontend/src/DocumentDetail.test.tsx)
 
@@ -72,6 +72,7 @@ cd Nitobei
 
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r backend/requirements.txt
+.venv/bin/python -m pip install --no-deps -e .
 npm --prefix frontend ci
 ```
 
@@ -101,7 +102,7 @@ docker compose up -d --wait --wait-timeout 90 db
 第一个终端：
 
 ```bash
-.venv/bin/python -m uvicorn main:app --app-dir backend --reload
+.venv/bin/python -m uvicorn nitobei.main:app --app-dir backend --reload
 ```
 
 第二个终端：
@@ -155,7 +156,7 @@ React + TypeScript + Vite
 
 来源链接只保存为元数据，不会抓取网页；文本上传接口不接收来源链接。文件超过 1 MiB 返回 `413`，扩展名不支持返回 `415`，标题或文本不合法返回 `422`。1 MiB 限制针对文件内容，不是整个 HTTP 请求。
 
-代码入口：[API 路由](backend/documents.py) · [数据库配置](backend/database.py) · [迁移](backend/migrations/versions/) · [文档列表](frontend/src/DocumentList.tsx) · [原文阅读](frontend/src/DocumentDetail.tsx)
+代码入口：[API 路由](backend/nitobei/documents.py) · [数据库配置](backend/nitobei/database.py) · [迁移](backend/migrations/versions/) · [文档列表](frontend/src/DocumentList.tsx) · [原文阅读](frontend/src/DocumentDetail.tsx)
 
 ## 验证
 

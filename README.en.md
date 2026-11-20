@@ -20,7 +20,7 @@ These screenshots show the actual local app on October 2, 2026, using demo recor
 
 ## A few decisions along the way
 
-**Keep the text import small and complete.** The API accepts UTF-8 `.txt` files up to 1 MiB, including files with a BOM, and rejects blank content and invalid encoding. It removes a leading BOM and preserves the remaining whitespace and line endings. The title and body are committed in one transaction; `201` is returned only after that commit succeeds. Small files are processed synchronously, without a task queue at this stage. [Implementation](backend/documents.py) · [Development notes](docs/day-08.md)
+**Keep the text import small and complete.** The API accepts UTF-8 `.txt` files up to 1 MiB, including files with a BOM, and rejects blank content and invalid encoding. It removes a leading BOM and preserves the remaining whitespace and line endings. The title and body are committed in one transaction; `201` is returned only after that commit succeeds. Small files are processed synchronously, without a task queue at this stage. [Implementation](backend/nitobei/documents.py) · [Development notes](docs/day-08.md)
 
 **Load titles first, then the selected body.** The list query reads metadata without loading every document's text. Opening a document requests its body separately. Switching documents cancels the previous request and ignores late results, so a slow response for the first document cannot appear under the second one. [Reader component](frontend/src/DocumentDetail.tsx) · [Tests](frontend/src/DocumentDetail.test.tsx)
 
@@ -72,6 +72,7 @@ cd Nitobei
 
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r backend/requirements.txt
+.venv/bin/python -m pip install --no-deps -e .
 npm --prefix frontend ci
 ```
 
@@ -101,7 +102,7 @@ The last command should show `(head)`. A named volume retains the database. Once
 In the first terminal:
 
 ```bash
-.venv/bin/python -m uvicorn main:app --app-dir backend --reload
+.venv/bin/python -m uvicorn nitobei.main:app --app-dir backend --reload
 ```
 
 In a second terminal:
@@ -155,7 +156,7 @@ Alembic manages the schema. The `documents` table currently has five fields: `id
 
 Source links are metadata only; their pages are not fetched. The text import endpoint does not accept a source link. Oversized files return `413`, unsupported extensions return `415`, and invalid titles or text return `422`. The 1 MiB limit applies to file content, not the entire HTTP request.
 
-Starting points: [API routes](backend/documents.py) · [Database configuration](backend/database.py) · [Migrations](backend/migrations/versions/) · [Document list](frontend/src/DocumentList.tsx) · [Original-text reader](frontend/src/DocumentDetail.tsx)
+Starting points: [API routes](backend/nitobei/documents.py) · [Database configuration](backend/nitobei/database.py) · [Migrations](backend/migrations/versions/) · [Document list](frontend/src/DocumentList.tsx) · [Original-text reader](frontend/src/DocumentDetail.tsx)
 
 ## Verification
 

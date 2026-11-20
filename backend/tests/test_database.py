@@ -2,7 +2,7 @@
 
 import pytest
 
-import database
+from nitobei import database
 
 
 @pytest.fixture

@@ -8,8 +8,8 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, undefer
 
-from models import Document
-from schemas import DocumentCreate, DocumentDetailResponse, DocumentResponse
+from nitobei.models import Document
+from nitobei.schemas import DocumentCreate, DocumentDetailResponse, DocumentResponse
 
 router = APIRouter()
 

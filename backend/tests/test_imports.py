@@ -10,9 +10,9 @@ from fastapi import HTTPException, UploadFile
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-import main
+from nitobei import main
 from conftest import migrate
-from documents import MAX_CONTENT_BYTES, read_text_upload
+from nitobei.documents import MAX_CONTENT_BYTES, read_text_upload
 
 
 @pytest.fixture

@@ -8,8 +8,8 @@ from psycopg import OperationalError as PsycopgOperationalError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError, TimeoutError as PoolTimeoutError
 
-from database import create_database_engine
-from documents import router as documents_router
+from nitobei.database import create_database_engine
+from nitobei.documents import router as documents_router
 
 logger = logging.getLogger(__name__)
 

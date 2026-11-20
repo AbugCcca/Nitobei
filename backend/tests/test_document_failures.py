@@ -8,8 +8,8 @@ from psycopg import OperationalError as PsycopgOperationalError
 from psycopg.errors import QueryCanceled, UndefinedTable
 from sqlalchemy.exc import OperationalError, ProgrammingError, IntegrityError, TimeoutError
 
-import documents
-import main
+from nitobei import documents
+from nitobei import main
 
 
 @pytest.mark.parametrize("error, expected", [

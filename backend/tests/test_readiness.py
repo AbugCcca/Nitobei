@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError, TimeoutError
 
-import main
+from nitobei import main
 
 
 @pytest.fixture
