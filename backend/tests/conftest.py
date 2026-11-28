@@ -1,5 +1,6 @@
 """Shared disposable PostgreSQL database fixture; never cleans development data."""
 
+import socket
 from pathlib import Path
 from uuid import uuid4
 
@@ -10,6 +11,24 @@ from sqlalchemy import text
 from nitobei.database import create_database_engine
 
 ROOT = Path(__file__).resolve().parents[2]
+LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
+
+
+@pytest.fixture(autouse=True)
+def no_internet(monkeypatch):
+    """Fail any test that opens a non-local Python socket (HTTP mocks use respx).
+
+    PostgreSQL connections go through libpq, not Python sockets, and are local anyway.
+    """
+    real_connect = socket.socket.connect
+
+    def guarded_connect(sock, address):
+        host = address[0] if isinstance(address, tuple) else address
+        if sock.family in (socket.AF_INET, socket.AF_INET6) and host not in LOCAL_HOSTS:
+            raise RuntimeError(f"Tests must not use the network (tried {host})")
+        return real_connect(sock, address)
+
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
 
 
 @pytest.fixture

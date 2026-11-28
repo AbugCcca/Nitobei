@@ -12,6 +12,7 @@ dynamic = ["version"]
 dependencies = [
     "alembic",
     "fastapi",
+    "feedparser",
     "httpx",
     "psycopg[binary]",
     "python-dotenv",
@@ -21,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "respx"]
 
 [project.scripts]
 nitobei = "nitobei.cli:main"
