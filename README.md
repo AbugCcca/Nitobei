@@ -2,11 +2,35 @@
 
 **中文** · [English](README.en.md)
 
-Nitobei 是我正在做的一个技术资料库。现在可以通过 API 导入一份文本笔记，存进 PostgreSQL，再到网页里浏览列表、点开原文。
+[![CI](https://github.com/AbugCcca/Nitobei/actions/workflows/ci.yml/badge.svg)](https://github.com/AbugCcca/Nitobei/actions/workflows/ci.yml)
 
-我想逐步把它做成能检索资料、回答问题并给出原文出处的工具。目前先做到文档的导入、保存和阅读；搜索和 AI 问答还没有实现，网页也还没有上传入口。
+Nitobei 是 A bug Lab 里负责采集外部资料的模块，名字来自一种上颚像钳子的蚂蚁。它每天按当天的主题从 arXiv 抓取新论文，去重后存进 PostgreSQL。之后会由大模型写出带论文编号引用的摘要，再交给中枢 Hive 排成 EPUB，早上推送到 Kindle。
 
-## 现在的样子
+现在做到的是**采集入库**：`nitobei run daily` 已经能把一个主题一周内的论文完整存下来，可以重跑，失败后从失败的那一步继续。摘要、日报和推送还没有做。
+
+最早的手动文档库仍然保留：可以通过 API 导入一份文本笔记，在网页里浏览和阅读。
+
+## 每日采集
+
+每个工作日一个主题（周一 LLM、周二世界模型、周三具身智能、周四视频生成与 AI 漫剧、周五综合推荐），由 arXiv 分类和关键词组成，存在 `topics` 表里，`nitobei topics` 可以查看。
+
+```text
+$ nitobei run daily --date 2026-12-04
+nitobei run daily 2026-12-04 (America/New_York)
+plan     succeeded    #2   综合推荐（论文、课程、讲座） (weekly-picks), 2026-11-28T05:00 .. 2026-12-05T05:00 UTC
+collect  succeeded    #3   fetched 3706 over 7 day(s): 3179 new, 0 updated, 3206 new sightings
+```
+
+再运行一次，两步都会显示 `done earlier`，不会再请求 arXiv。
+
+- **两步，可以重跑。** `plan` 读取当天的主题并确定时间窗口，`collect` 按计划抓取并写入。每一步的每次尝试都记在 `job_runs` 表里。失败后再运行，会从失败的那一步继续；`--rerun plan` 或 `--rerun collect` 从指定步骤强制重来。同一天只能有一个进程在跑（PostgreSQL advisory lock）。
+- **要么完整，要么失败。** 窗口按天分段，每天都翻页到 arXiv 报告的总数，再核对条数。少了或单天太多都会让这一步失败，数据库里什么都不写，不会悄悄截断。
+- **每个主题有自己的进度。** 窗口从同一主题上次结束的时间往前 3 天开始，用来覆盖 arXiv 公布论文的延迟。重复出现的论文只存一份，只是多记一条出现记录（`item_sightings`）。
+- **对 arXiv 有礼貌。** 所有请求共用一个限速器，每 3 秒最多一次，并带上说明来意的 User-Agent，符合 [arXiv API 使用条款](https://info.arxiv.org/help/api/tou.html)。
+
+设计、审查发现的问题和真实运行记录见 [Day 11](docs/day-11.md)（arXiv 客户端和限速器）与 [Day 12](docs/day-12.md)（采集流水线）。
+
+## 手动文档库
 
 文档列表会显示标题、来源链接和创建时间，点击「查看原文」后在列表下方展开正文。
 
@@ -18,7 +42,7 @@ Nitobei 是我正在做的一个技术资料库。现在可以通过 API 导入�
 
 这两张图来自本地运行的应用，拍摄于 2026-10-02，使用当时已有的演示记录。新数据库从空列表开始。界面顶部「带证据引用与质量评测」写的是后续方向；绿色连接提示只检查 API 是否响应，不代表数据库一定可用。[截图说明](docs/screenshots/README.md)
 
-## 做到这里，几个具体的选择
+### 文档库的几个选择
 
 **先把小文本的导入做完整。** 目前只接受不超过 1 MiB 的 UTF-8 `.txt`，支持带 BOM 的文件，拒绝空白内容和错误编码。去掉开头的 BOM 后，保留原来的换行和空格。标题和正文放在同一笔事务里，提交成功才返回 `201`。这个阶段用同步处理，没有引入任务队列。[导入实现](backend/nitobei/documents.py) · [开发记录](docs/day-08.md)
 
@@ -129,21 +153,35 @@ curl --fail-with-body -i http://127.0.0.1:8000/documents/import \
 
 也可以在 `/docs` 中展开 `POST /documents/import` → **Try it out**，填写 `title`、选择 `.txt` 文件后执行。每次成功导入都会新增一条记录，目前没有去重或删除功能。
 
+### 5. 跑一次采集
+
+这一步会真的请求 arXiv，需要联网：
+
+```bash
+.venv/bin/nitobei topics                          # 查看每天的主题
+.venv/bin/nitobei run daily                       # 今天（纽约时间）的主题；周末没有主题，会跳过
+.venv/bin/nitobei run daily --date 2026-12-03     # 补跑某一天
+```
+
+第一次运行一个主题会抓最近 7 天，几十到几千篇不等；周五的综合推荐没有关键词，大约要两分钟。命令成功返回 `0`，有步骤失败返回 `1`，以后可以直接交给 systemd timer。
+
 使用完，在两个终端按 `Ctrl+C`，再运行 `docker compose stop db`。这会保留数据库；`docker compose down -v` 则会删除数据卷。
 
 ## 代码和接口
 
 ```text
-React + TypeScript + Vite
-          │ HTTP / JSON
-          ▼
-       FastAPI
-          │ SQLAlchemy 2 + psycopg 3
-          ▼
-    PostgreSQL 18
+React + TypeScript + Vite              nitobei run daily（CLI）
+          │ HTTP / JSON                   │            │ httpx，共用限速器
+          ▼                               │            ▼
+       FastAPI                            │          arXiv API
+          │ SQLAlchemy 2 + psycopg 3      │
+          ▼                               ▼
+          PostgreSQL 18 + pgvector（Docker Compose）
 ```
 
-数据库结构由 Alembic 管理。`documents` 表目前只有 `id`、`title`、`source_url`、`created_at`、`content` 五个字段，正文允许为空，兼容只保存标题和来源的记录。
+数据库结构由 Alembic 管理。采集用到的表有 `topics`（每天的主题）、`sources`（数据源）、`items`（每篇论文全库只存一份，按去掉版本号的 arXiv ID 唯一）、`item_sightings`（某篇在哪天、哪个来源出现过）和 `job_runs`（每一步的每次尝试）。`digests`、`digest_entries`、`deliveries`、`outbox_events` 已经建好，留给后面的摘要和推送。
+
+`documents` 表目前只有 `id`、`title`、`source_url`、`created_at`、`content` 五个字段，正文允许为空，兼容只保存标题和来源的记录。
 
 | 接口 | 用途 |
 | --- | --- |
@@ -156,7 +194,7 @@ React + TypeScript + Vite
 
 来源链接只保存为元数据，不会抓取网页；文本上传接口不接收来源链接。文件超过 1 MiB 返回 `413`，扩展名不支持返回 `415`，标题或文本不合法返回 `422`。1 MiB 限制针对文件内容，不是整个 HTTP 请求。
 
-代码入口：[API 路由](backend/nitobei/documents.py) · [数据库配置](backend/nitobei/database.py) · [迁移](backend/migrations/versions/) · [文档列表](frontend/src/DocumentList.tsx) · [原文阅读](frontend/src/DocumentDetail.tsx)
+代码入口：[每日任务](backend/nitobei/pipeline/daily.py) · [步骤执行与续跑](backend/nitobei/pipeline/runner.py) · [arXiv 客户端](backend/nitobei/collect/arxiv.py) · [限速器](backend/nitobei/collect/http.py) · [命令行](backend/nitobei/cli.py) · [API 路由](backend/nitobei/documents.py) · [数据库配置](backend/nitobei/database.py) · [迁移](backend/migrations/versions/) · [文档列表](frontend/src/DocumentList.tsx) · [原文阅读](frontend/src/DocumentDetail.tsx)
 
 ## 验证
 
@@ -177,18 +215,28 @@ RUN_POSTGRES_TESTS=1 .venv/bin/python -m pytest -q
 
 集成测试会创建随机命名的临时数据库，结束后删除这些测试库，需要当前数据库账号有建库权限。请使用本地开发实例。
 
-测试覆盖了文本字节大小边界、中文和换行保存、提交失败时不返回成功，以及前端的空列表、加载失败、重试和快速切换文档。完整的阶段验证结果和实际停库实验见 [Day 09](docs/day-09.md)。
+**持续集成**：每次推送都会在 GitHub Actions 上跑 [CI](.github/workflows/ci.yml)：在一个空的 PostgreSQL 18 + pgvector 上执行全部迁移，跑完整的后端测试（包括集成测试），再跑前端的测试、lint 和构建。测试不连网，arXiv 的响应用固定样本模拟，所以 CI 不需要任何密钥。
+
+测试覆盖了文本字节大小边界、中文和换行保存、提交失败时不返回成功，前端的空列表、加载失败、重试和快速切换文档；采集部分覆盖了限速器（假时钟）、arXiv 解析和 ID 规范化、按天翻页和条数核对、重跑不产生重复数据、失败后续跑、崩溃后恢复，以及每个主题各自的时间窗口。完整的阶段验证结果和实际停库实验见 [Day 09](docs/day-09.md)。
 
 ## 接下来
 
-- [ ] 在网页里上传文本，完成浏览器内的导入和阅读流程。
-- [ ] 用 PostgreSQL 全文检索做第一版搜索，配一组固定问题检查能否找对原文。
-- [ ] 检索可用后，再接入模型回答问题，展示可核对的原文引用，记录质量和成本。
+里程碑 ①：连续 5 个工作日在 Kindle 上收到日报。
 
-目前适合本地开发和演示：没有账户或权限系统，也没有编辑、分页、PDF/OCR、网页抓取、CI 或部署流程。先把已有的文本流程做好，再逐步增加这些能力。
+- [x] arXiv 客户端：共享限速器、Atom 解析、ID 规范化（[Day 11](docs/day-11.md)）
+- [x] `nitobei run daily`：计划、采集、去重入库，可重跑、可续跑（[Day 12](docs/day-12.md)）
+- [x] GitHub Actions 持续集成
+- [ ] 模型适配层：DeepSeek 和 OpenAI（都兼容 OpenAI 接口），输出结构固定，服务端校验每条引用的论文编号确实存在
+- [ ] 摘要步骤：写入 `digests` 和 `digest_entries`，在同一个事务里发出 `digest.ready` 事件（`outbox_events`）
+- [ ] systemd timer 定时运行，配置放在 `deploy/`
+- [ ] Hive 雏形：把当天的汇总排成 EPUB，通过 Send to Kindle 或 USB 投递
+
+之后（里程碑 ②）：用向量相似度和社区热度排序，做「今日日报」和「数据源设置」两个网页。
+
+目前适合本地开发：没有账户或权限系统，也没有部署流程。
 
 ## 开发与许可
 
-我使用 ChatGPT 和 Codex 辅助开发，阶段记录保留在 [docs/](docs/)。
+我用 AI 辅助开发：早期用 ChatGPT 和 Codex，现在主要用 Claude。阶段记录保留在 [docs/](docs/)。
 
 原创代码采用 [MIT License](LICENSE)，© 2026 Xi Qiao。第三方依赖与资源的说明见 [Third-party notices](THIRD_PARTY_NOTICES.md)。
