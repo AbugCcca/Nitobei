@@ -29,7 +29,7 @@ nitobei = "nitobei.cli:main"
 
 [tool.setuptools]
 package-dir = { "" = "backend" }
-packages = ["nitobei"]
+packages = ["nitobei", "nitobei.collect", "nitobei.pipeline"]
 
 [tool.setuptools.dynamic]
 version = { attr = "nitobei.__version__" }

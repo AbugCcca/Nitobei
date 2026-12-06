@@ -7,7 +7,7 @@ so systemd timers can call the same code the API uses.
 import argparse
 import sys
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -18,6 +18,8 @@ from nitobei.collect.arxiv import ArxivClient, ArxivError
 from nitobei.collect.http import FetchError, PoliteClient
 from nitobei.database import create_database_engine
 from nitobei.models import Topic
+from nitobei.pipeline import daily
+from nitobei.pipeline.runner import AlreadyRunning, StepReport
 
 
 def db_check(_: argparse.Namespace) -> int:
@@ -102,6 +104,61 @@ def arxiv_preview(args: argparse.Namespace) -> int:
     return 0
 
 
+def _describe(report: StepReport) -> str:
+    detail = report.detail
+    if report.status == "failed":
+        return report.error or "failed"
+    if "reason" in detail:
+        return detail["reason"]
+    if report.step == "plan":
+        line = f"{detail['name']} ({detail['topic']}), {detail['since'][:16]} .. {detail['until'][:16]} UTC"
+        if "gap_from" in detail:
+            line += f"  (not collected: {detail['gap_from'][:16]} .. {detail['since'][:16]})"
+        return line
+    if report.step == "collect":
+        # Collects recorded before Day 12's per-day paging have no `segments`.
+        days = f" over {len(detail['segments'])} day(s)" if "segments" in detail else ""
+        return (
+            f"fetched {detail['fetched']}{days}: "
+            f"{detail['new_items']} new, {detail['updated_items']} updated, "
+            f"{detail['new_sightings']} new sightings"
+        )
+    return ""
+
+
+def print_step(report: StepReport) -> None:
+    status = "done earlier" if report.status == "reused" else report.status
+    attempt = f"#{report.attempt}" if report.attempt else ""
+    stream = sys.stderr if report.status == "failed" else sys.stdout
+    print(f"{report.step:<8} {status:<12} {attempt:<4} {_describe(report)}", file=stream)
+
+
+def run_daily(args: argparse.Namespace) -> int:
+    """Run the daily job; finished steps are skipped, so a re-run resumes."""
+    run_date = args.date or daily.today()
+    try:
+        engine = create_database_engine()
+    except ValueError as error:
+        print(f"Configuration error: {error}", file=sys.stderr)
+        return 1
+    print(f"nitobei run daily {run_date} (America/New_York)")
+    try:
+        report = daily.run_daily(
+            engine, run_date, make_arxiv_client, rerun_from=args.rerun, on_step=print_step
+        )
+    except AlreadyRunning as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    except SQLAlchemyError:
+        print("Database unavailable", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    if report.recovered:
+        print(f"Marked {report.recovered} abandoned step(s) from an earlier run as failed")
+    return 0 if report.ok else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="nitobei", description="Nitobei command-line tools")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -123,6 +180,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--keywords", action="store_true", help="also require one of the topic's keywords"
     )
     preview.set_defaults(handler=arxiv_preview)
+
+    run = commands.add_parser("run", help="run a scheduled pipeline job")
+    jobs = run.add_subparsers(dest="job", required=True, metavar="<job>")
+    daily_job = jobs.add_parser(
+        "daily", help="plan and collect today's topic (re-running resumes after a failure)"
+    )
+    daily_job.add_argument(
+        "--date", type=date.fromisoformat, metavar="YYYY-MM-DD",
+        help="run for this day instead of today in New York",
+    )
+    daily_job.add_argument(
+        "--rerun", choices=["plan", "collect"], metavar="STEP",
+        help="run this step and every later one again (plan, collect)",
+    )
+    daily_job.set_defaults(handler=run_daily)
     return parser
 
 
