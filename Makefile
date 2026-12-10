@@ -64,4 +64,4 @@ lint: ## Lint the frontend
 build: ## Type-check and build the frontend
 	$(NPM) run build
 
-check: test lint build ## Run the checks CI will run (no database needed)
+check: test lint build ## Run the checks that need no database (CI also runs test-all)

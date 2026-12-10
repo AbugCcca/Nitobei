@@ -2,11 +2,35 @@
 
 [中文](README.md) · **English**
 
-Nitobei is a technical document library I'm building. It currently lets you import a text note through the API, store it in PostgreSQL, and browse and read it in a web page.
+[![CI](https://github.com/AbugCcca/Nitobei/actions/workflows/ci.yml/badge.svg)](https://github.com/AbugCcca/Nitobei/actions/workflows/ci.yml)
 
-I want to grow it into a tool that can search documents and answer questions with links back to the source text. So far, the working pieces are import, storage, and reading. Search and AI answers are still ahead, and the web UI does not have an upload form yet.
+Nitobei is the module of A bug Lab that collects outside material; it is named after an ant with pincer-like mandibles. Each day it fetches new arXiv papers for that day's topic, deduplicates them, and stores them in PostgreSQL. Next, a model will summarise them with citations to specific paper IDs, and the hub, Hive, will lay them out as an EPUB and send it to a Kindle in the morning.
 
-## What it looks like
+What works now is **collection**: `nitobei run daily` stores a topic's papers for the past week completely. It can be re-run, and after a failure it resumes at the step that failed. Summaries, the digest and delivery are not built yet.
+
+The original manual document library is still here: import a text note through the API, then browse and read it in a web page.
+
+## Daily collection
+
+Each weekday has a topic (Monday LLMs, Tuesday world models, Wednesday embodied AI, Thursday video generation and AI comics, Friday weekly picks). A topic is a set of arXiv categories and keywords stored in the `topics` table; `nitobei topics` lists them.
+
+```text
+$ nitobei run daily --date 2026-12-04
+nitobei run daily 2026-12-04 (America/New_York)
+plan     succeeded    #2   综合推荐（论文、课程、讲座） (weekly-picks), 2026-11-28T05:00 .. 2026-12-05T05:00 UTC
+collect  succeeded    #3   fetched 3706 over 7 day(s): 3179 new, 0 updated, 3206 new sightings
+```
+
+Run it again and both steps show `done earlier`, with no request to arXiv.
+
+- **Two steps, safe to re-run.** `plan` reads the day's topic and fixes the time window; `collect` fetches what was planned and stores it. Every attempt of every step is a row in `job_runs`. After a failure, the next run resumes at the failed step; `--rerun plan` or `--rerun collect` forces a step and everything after it. Only one process can run a given day (a PostgreSQL advisory lock).
+- **Complete or failed.** The window is fetched one day at a time; each day is paged until arXiv's reported total, then the count is checked. Missing results or an oversized day fail the step, nothing is written, and nothing is silently cut short.
+- **Progress per topic.** A window starts three days before the same topic's previous window ended, to cover arXiv's announcement delay. A paper seen twice is stored once, with another row in `item_sightings`.
+- **Polite to arXiv.** Every request goes through one shared rate limiter, at most one every 3 seconds, with a descriptive User-Agent, as the [arXiv API terms of use](https://info.arxiv.org/help/api/tou.html) ask.
+
+The design, the problems a review found, and real runs are in [Day 11](docs/day-11.md) (arXiv client and rate limiter) and [Day 12](docs/day-12.md) (the collection pipeline).
+
+## Manual document library
 
 The library shows each document's title, source link, and creation time. Selecting **查看原文** (View original) opens its body below the list.
 
@@ -18,7 +42,7 @@ The reader keeps blank lines, indentation, and Chinese text. It displays plain t
 
 These screenshots show the actual local app on October 2, 2026, using demo records already in the development database. A fresh database starts empty. The interface is primarily Chinese. Its “evidence citations and quality evaluation” subtitle describes the intended direction; the green connection card only checks that the API responds, not that the database is available. [Capture notes](docs/screenshots/README.md)
 
-## A few decisions along the way
+### Decisions in the document library
 
 **Keep the text import small and complete.** The API accepts UTF-8 `.txt` files up to 1 MiB, including files with a BOM, and rejects blank content and invalid encoding. It removes a leading BOM and preserves the remaining whitespace and line endings. The title and body are committed in one transaction; `201` is returned only after that commit succeeds. Small files are processed synchronously, without a task queue at this stage. [Implementation](backend/nitobei/documents.py) · [Development notes](docs/day-08.md)
 
@@ -129,21 +153,35 @@ A successful request returns `201` and JSON containing `id`, `title`, `source_ur
 
 Alternatively, open `POST /documents/import` in `/docs`, select **Try it out**, enter a `title`, choose a `.txt` file, and execute. Each successful import adds a new record; there is no deduplication or deletion yet.
 
+### 5. Run a collection
+
+This step really calls arXiv, so it needs the network:
+
+```bash
+.venv/bin/nitobei topics                          # list the weekday topics
+.venv/bin/nitobei run daily                       # today's topic (New York time); weekends have none and are skipped
+.venv/bin/nitobei run daily --date 2026-12-03     # catch up on a past day
+```
+
+The first run of a topic covers the past 7 days: anywhere from dozens to a few thousand papers. Friday's weekly picks has no keywords and takes about two minutes. The command exits `0` on success and `1` if a step failed, so a systemd timer can call it directly later.
+
 When finished, press `Ctrl+C` in both terminals and run `docker compose stop db`. This retains the database; `docker compose down -v` deletes its volume.
 
 ## Code and API
 
 ```text
-React + TypeScript + Vite
-          │ HTTP / JSON
-          ▼
-       FastAPI
-          │ SQLAlchemy 2 + psycopg 3
-          ▼
-    PostgreSQL 18
+React + TypeScript + Vite              nitobei run daily (CLI)
+          │ HTTP / JSON                   │            │ httpx, shared rate limiter
+          ▼                               │            ▼
+       FastAPI                            │          arXiv API
+          │ SQLAlchemy 2 + psycopg 3      │
+          ▼                               ▼
+          PostgreSQL 18 + pgvector (Docker Compose)
 ```
 
-Alembic manages the schema. The `documents` table currently has five fields: `id`, `title`, `source_url`, `created_at`, and `content`. Content is nullable so records containing only a title and source can still be read.
+Alembic manages the schema. Collection uses `topics` (the weekday topics), `sources` (data sources), `items` (one row per paper across the whole library, unique by arXiv ID without its version), `item_sightings` (which source showed a paper on which day) and `job_runs` (every attempt of every step). `digests`, `digest_entries`, `deliveries` and `outbox_events` already exist for the summary and delivery steps to come.
+
+ The `documents` table currently has five fields: `id`, `title`, `source_url`, `created_at`, and `content`. Content is nullable so records containing only a title and source can still be read.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -156,7 +194,7 @@ Alembic manages the schema. The `documents` table currently has five fields: `id
 
 Source links are metadata only; their pages are not fetched. The text import endpoint does not accept a source link. Oversized files return `413`, unsupported extensions return `415`, and invalid titles or text return `422`. The 1 MiB limit applies to file content, not the entire HTTP request.
 
-Starting points: [API routes](backend/nitobei/documents.py) · [Database configuration](backend/nitobei/database.py) · [Migrations](backend/migrations/versions/) · [Document list](frontend/src/DocumentList.tsx) · [Original-text reader](frontend/src/DocumentDetail.tsx)
+Starting points: [Daily job](backend/nitobei/pipeline/daily.py) · [Step runner and resume](backend/nitobei/pipeline/runner.py) · [arXiv client](backend/nitobei/collect/arxiv.py) · [Rate limiter](backend/nitobei/collect/http.py) · [CLI](backend/nitobei/cli.py) · [API routes](backend/nitobei/documents.py) · [Database configuration](backend/nitobei/database.py) · [Migrations](backend/migrations/versions/) · [Document list](frontend/src/DocumentList.tsx) · [Original-text reader](frontend/src/DocumentDetail.tsx)
 
 ## Verification
 
@@ -177,18 +215,28 @@ RUN_POSTGRES_TESTS=1 .venv/bin/python -m pytest -q
 
 Integration tests create randomly named temporary databases and remove those test databases afterward. The configured account needs permission to create databases. Use a local development instance.
 
-Tests cover file byte limits, Unicode and whitespace preservation, failure responses when commits fail, and frontend empty, error, retry, and document-switching states. [Day 09](docs/day-09.md) records the full results from that stage and the actual database outage experiment.
+**Continuous integration**: every push runs [CI](.github/workflows/ci.yml) on GitHub Actions. It applies every migration to an empty PostgreSQL 18 + pgvector database, runs the full backend suite (integration tests included), then the frontend tests, lint and build. Tests never use the network; arXiv responses come from recorded samples, so CI needs no secrets.
+
+Tests cover file byte limits, Unicode and whitespace preservation, failure responses when commits fail, and frontend empty, error, retry, and document-switching states. For collection they cover the rate limiter (with a fake clock), arXiv parsing and ID normalisation, per-day paging with count checks, re-runs that add no duplicates, resuming after a failure, recovery after a crash, and each topic's own time window. [Day 09](docs/day-09.md) records the full results from that stage and the actual database outage experiment.
 
 ## Next steps
 
-- [ ] Add a browser upload form to complete import and reading within the web UI.
-- [ ] Build an initial search using PostgreSQL full-text search, with a fixed set of questions to check whether it finds the right passages.
-- [ ] Once retrieval works, connect a model for answers with verifiable source excerpts, and track quality and cost.
+Milestone 1: a digest arrives on the Kindle five weekdays in a row.
 
-This version is for local development and demos. There are no accounts or permissions, editing, pagination, PDF/OCR, web crawling, CI, or deployment workflow yet. The immediate focus is the existing text workflow.
+- [x] arXiv client: shared rate limiter, Atom parsing, ID normalisation ([Day 11](docs/day-11.md))
+- [x] `nitobei run daily`: plan, collect, deduplicate and store; safe to re-run and resume ([Day 12](docs/day-12.md))
+- [x] Continuous integration on GitHub Actions
+- [ ] Model adapter: DeepSeek and OpenAI (both OpenAI-compatible), fixed output structure, and a server-side check that every cited paper ID exists
+- [ ] Summary step: write `digests` and `digest_entries` and, in the same transaction, a `digest.ready` event (`outbox_events`)
+- [ ] A systemd timer to run it, configured in `deploy/`
+- [ ] First version of Hive: lay out the day's digest as an EPUB and deliver it through Send to Kindle or USB
+
+After that (milestone 2): rank by vector similarity and community interest, and add "today's digest" and "source settings" pages.
+
+This version is for local development: there are no accounts or permissions and no deployment yet.
 
 ## Development and license
 
-I use ChatGPT and Codex during development; the stage notes are in [docs/](docs/).
+I develop with AI assistance: ChatGPT and Codex early on, mostly Claude now. The stage notes are in [docs/](docs/).
 
 Original code is licensed under the [MIT License](LICENSE), © 2026 Xi Qiao. See [Third-party notices](THIRD_PARTY_NOTICES.md) for dependency and asset notices.

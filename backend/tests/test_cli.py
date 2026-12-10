@@ -47,3 +47,13 @@ def test_db_check_missing_configuration(monkeypatch, tmp_path, capsys):
     monkeypatch.delenv("POSTGRES_PASSWORD", raising=False)
     assert cli.main(["db-check"]) == 1
     assert "Set POSTGRES_PASSWORD" in capsys.readouterr().err
+
+
+def test_a_collect_recorded_before_per_day_paging_still_prints():
+    # Collects recorded before Day 12 have no `segments`; reusing one must not crash.
+    from nitobei.pipeline.runner import StepReport
+
+    detail = {"topic": "video-generation", "fetched": 48, "new_items": 27,
+              "updated_items": 0, "new_sightings": 48}
+    report = StepReport("collect", "reused", 1, detail)
+    assert cli._describe(report) == "fetched 48: 27 new, 0 updated, 48 new sightings"

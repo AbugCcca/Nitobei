@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 import feedparser
 
@@ -31,6 +31,20 @@ class ArxivError(Exception):
     """The API answered with an error or with something that is not an arXiv feed."""
 
 
+class RangeTooLarge(ArxivError):
+    """A submission range holds more papers than the caller allows."""
+
+
+class IncompleteResults(ArxivError):
+    """arXiv reported more results than it delivered."""
+
+
+@dataclass(frozen=True)
+class RangeResult:
+    papers: list["ArxivPaper"]
+    total: int  # arXiv's reported total for the query (minute-inclusive range)
+
+
 def normalize_arxiv_id(raw: str) -> tuple[str, int | None]:
     """Split any arXiv reference into (ID without version, version or None).
 
@@ -49,8 +63,21 @@ def normalize_arxiv_id(raw: str) -> tuple[str, int | None]:
     return match.group("id"), int(version) if version else None
 
 
-def build_search_query(categories: Iterable[str], keywords: Iterable[str] = ()) -> str:
-    """`(cat:a OR cat:b) AND (all:"k1" OR all:"k2")`; keywords are optional."""
+def _gmt_minute(moment: datetime) -> str:
+    if moment.tzinfo is None:
+        raise ValueError("submitted range must be timezone-aware")
+    return moment.astimezone(UTC).strftime("%Y%m%d%H%M")
+
+
+def build_search_query(
+    categories: Iterable[str],
+    keywords: Iterable[str] = (),
+    submitted: tuple[datetime, datetime] | None = None,
+) -> str:
+    """`(cat:a OR cat:b) AND (all:"k1" OR all:"k2") AND submittedDate:[… TO …]`.
+
+    Keywords and the submission range (GMT, to the minute) are optional.
+    """
     cats = list(dict.fromkeys(categories))
     if not cats:
         raise ValueError("At least one arXiv category is required")
@@ -62,6 +89,12 @@ def build_search_query(categories: Iterable[str], keywords: Iterable[str] = ()) 
     words = [word for word in dict.fromkeys(words) if word]
     if words:
         query += " AND (" + " OR ".join(f'all:"{word}"' for word in words) + ")"
+    if submitted is not None:
+        start, end = submitted
+        first, last = _gmt_minute(start), _gmt_minute(end)  # rejects naive times first
+        if end <= start:
+            raise ValueError("submitted range must end after it starts")
+        query += f" AND submittedDate:[{first} TO {last}]"
     return query
 
 
@@ -186,24 +219,29 @@ class ArxivClient:
         since: datetime,
         *,
         keywords: Sequence[str] = (),
+        until: datetime | None = None,
         page_size: int = PAGE_SIZE,
         limit: int = 1000,
     ) -> list[ArxivPaper]:
-        """Papers first submitted at or after `since`, newest first, at most `limit`.
+        """Papers first submitted at or after `since` (and before `until`), newest first.
 
-        Pages through results sorted by submission date and stops at the first
-        page that reaches back past `since`, an empty page, or the end of results.
+        With `until`, the submission range is part of the query itself, so a past
+        day can be collected again. Pages through results sorted by submission date
+        and stops at the first page that reaches back past `since`, an empty page,
+        the end of results, or `limit` papers.
         """
         if since.tzinfo is None:
             raise ValueError("since must be timezone-aware")
-        query = build_search_query(categories, keywords)
+        submitted = (since, until) if until is not None else None
+        query = build_search_query(categories, keywords, submitted)
         papers: dict[str, ArxivPaper] = {}
         start = 0
         while len(papers) < limit:
             page = self.search(query, start=start, max_results=page_size)
             seen_before = len(papers)
             for paper in page.papers:
-                if paper.published >= since and len(papers) < limit:
+                in_range = paper.published >= since and (until is None or paper.published < until)
+                if in_range and len(papers) < limit:
                     papers.setdefault(paper.arxiv_id, paper)
             start += len(page.papers)
             reached_older = any(paper.published < since for paper in page.papers)
@@ -213,3 +251,50 @@ class ArxivClient:
             if not page.papers or reached_older or stalled or start >= page.total_results:
                 break
         return list(papers.values())
+
+    def fetch_range(
+        self,
+        categories: Sequence[str],
+        since: datetime,
+        until: datetime,
+        *,
+        keywords: Sequence[str] = (),
+        max_papers: int,
+        page_size: int = PAGE_SIZE,
+        empty_page_retries: int = 2,
+    ) -> RangeResult:
+        """Every paper first submitted in [since, until), or an error: never a silent part.
+
+        Pages until arXiv's reported total is reached and checks that many entries
+        actually arrived. More than `max_papers` in the range is refused up front,
+        before spending rate-limited requests on it.
+        """
+        query = build_search_query(categories, keywords, (since, until))
+        papers: dict[str, ArxivPaper] = {}
+        total: int | None = None
+        received = 0
+        empty_retries = empty_page_retries
+        while total is None or received < total:
+            page = self.search(query, start=received, max_results=page_size)
+            if total is None:
+                total = page.total_results
+                if total > max_papers:
+                    raise RangeTooLarge(
+                        f"{total} papers submitted {since:%Y-%m-%d %H:%M} .. {until:%Y-%m-%d %H:%M} "
+                        f"UTC exceed the limit of {max_papers}; narrow the topic (e.g. keywords)"
+                    )
+            if not page.papers:
+                # arXiv occasionally answers a page with no entries; ask again before
+                # concluding the results are incomplete.
+                if received >= total or empty_retries == 0:
+                    break
+                empty_retries -= 1
+                continue
+            received += len(page.papers)
+            for paper in page.papers:
+                # The query range is inclusive to the minute; keep [since, until) exactly.
+                if since <= paper.published < until:
+                    papers.setdefault(paper.arxiv_id, paper)
+        if received < total:
+            raise IncompleteResults(f"arXiv returned {received} of {total} papers for {query}")
+        return RangeResult(papers=list(papers.values()), total=total)

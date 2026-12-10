@@ -121,6 +121,8 @@ class Item(Base):
     content_sha256: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = updated_at_column()
+    # arXiv categories, primary first (added by migration b7e1f3a2c4d5).
+    categories: Mapped[list[str]] = text_array_column()
 
 
 class ItemSighting(Base):
